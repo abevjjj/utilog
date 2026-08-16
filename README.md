@@ -11,6 +11,7 @@
 | 充值计算 | `/recharge` | 电/水充值分配计算，含可复制文本 |
 | 配置设置 | `/settings` | 房间增改、类型显示名/单位、阈值与单价、打印机IP/端口/提醒时间点 |
 | 打印提醒 | `alert_checker.py` | 独立脚本，配合 crontab/systemd timer 定时跑 |
+| 全新部署建库 | `setup_db.py` | 交互式脚本：现有数据库建表 / 新建自命名数据库 |
 
 全部计划内的模块本轮已完成，房间/类型/阈值/单价/打印机IP等都可以在 `/settings` 页面里改，不用再手动写SQL。
 
@@ -42,30 +43,54 @@
   脚本里有具体命令示例
 - 可以直接 `python3 alert_checker.py` 手动跑来测试打印效果
 
-## 运行方式
+## 部署
 
-1. 安装依赖：
-   ```
-   pip install -r requirements.txt
-   ```
+先装依赖：
+```
+pip install -r requirements.txt
+```
 
-2. 设置数据库连接环境变量（按你实际情况改）：
-   ```
-   export WPG_DB_HOST=127.0.0.1
-   export WPG_DB_PORT=3306
-   export WPG_DB_USER=root
-   export WPG_DB_PASSWORD=你的密码
-   export WPG_DB_NAME=ysy
-   ```
+### 方式一：有旧的 water_power 数据要迁移
 
-3. 启动：
-   ```
-   python3 app.py
-   ```
-   默认监听 `0.0.0.0:5000`，手机和电脑在同一局域网下用 `http://<设备IP>:5000` 访问。
+1. 用 `migrate_water_power.sql` 在你现有数据库里建好 `ut_` 表并把旧数据导进去
+   （具体见脚本内注释；执行前记得先 `mysqldump` 备份）
+2. 跳到下面"启动"那一步
 
-   生产环境建议用 systemd + gunicorn 常驻运行（和你现有打印服务的部署方式一致），
-   例如：`gunicorn -w 2 -b 0.0.0.0:5000 app:app`
+### 方式二：全新部署，没有旧数据
+
+跑交互式建库脚本：
+```
+python3 setup_db.py
+```
+它会依次问你：
+- 数据库连接信息（host/port/user/password）
+- 表建在**现有数据库**里，还是**新建一个数据库**（可以自己起名，比如 `wpg`）
+- 打印机 IP/端口、每日提醒检查时间（回车用默认值，之后也能在 `/settings` 页面改）
+- 要不要现在就加几个房间进去（可以跳过，之后去 `/settings` 页面加）
+
+跑完会把 5 张 `ut_` 表、默认的水/电/燃气类型、默认系统配置都建好，
+并在最后打印一段可以直接复制的环境变量（密码那行出于安全考虑没有回显打印，
+自己填一下）。
+
+### 启动
+
+设置数据库连接环境变量（不管走哪条部署路径，最终都是这几个变量）：
+```
+export WPG_DB_HOST=127.0.0.1
+export WPG_DB_PORT=3306
+export WPG_DB_USER=root
+export WPG_DB_PASSWORD=你的密码
+export WPG_DB_NAME=ysy
+```
+
+启动：
+```
+python3 app.py
+```
+默认监听 `0.0.0.0:5000`，手机和电脑在同一局域网下用 `http://<设备IP>:5000` 访问。
+
+生产环境建议用 systemd + gunicorn 常驻运行（和你现有打印服务的部署方式一致），
+例如：`gunicorn -w 2 -b 0.0.0.0:5000 app:app`
 
 ## 预测算法说明
 
