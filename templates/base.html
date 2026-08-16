@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>{% block title %}水电燃气管理{% endblock %}</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <span class="topbar-title">{% block header_title %}水电燃气{% endblock %}</span>
+    <a href="/settings" class="topbar-settings {{ 'active' if request.path == '/settings' else '' }}">⚙</a>
+  </header>
+
+  <main class="content">
+    {% block content %}{% endblock %}
+  </main>
+
+  <nav class="tabbar">
+    <a href="/" class="tab {{ 'active' if request.path == '/' else '' }}">
+      <span class="tab-icon">▦</span><span>看板</span>
+    </a>
+    <a href="/entry" class="tab {{ 'active' if request.path == '/entry' else '' }}">
+      <span class="tab-icon">✎</span><span>录入</span>
+    </a>
+    <a href="/usage" class="tab {{ 'active' if request.path == '/usage' else '' }}">
+      <span class="tab-icon">Σ</span><span>用量</span>
+    </a>
+    <a href="/trend" class="tab {{ 'active' if request.path == '/trend' else '' }}">
+      <span class="tab-icon">📈</span><span>趋势</span>
+    </a>
+    <a href="/recharge" class="tab {{ 'active' if request.path == '/recharge' else '' }}">
+      <span class="tab-icon">¥</span><span>充值</span>
+    </a>
+  </nav>
+</body>
+</html>

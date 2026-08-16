@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% block title %}日均用量 - 水电燃气{% endblock %}
+{% block header_title %}日均用量查询{% endblock %}
+
+{% block content %}
+<div class="field">
+  <label>房间</label>
+  <div class="pill-group" id="room-group">
+    {% for r in rooms %}
+      <button type="button" class="pill" data-value="{{ r.id }}">{{ r.name or r.code }}</button>
+    {% endfor %}
+  </div>
+</div>
+
+<div class="field">
+  <label>类型</label>
+  <div class="pill-group" id="type-group">
+    {% for t in types %}
+      <button type="button" class="pill type-{{ t.code }}" data-value="{{ t.id }}" data-unit="{{ t.unit }}">{{ t.name }}</button>
+    {% endfor %}
+  </div>
+</div>
+
+<div class="field">
+  <label>起止日期<span class="hint"> · 填两次实际抄表的日期即为"两次抄表之间"，填任意区间即为"一段时间内"</span></label>
+  <div class="date-range">
+    <input type="date" id="start-date">
+    <span>至</span>
+    <input type="date" id="end-date">
+  </div>
+</div>
+
+<button type="button" id="query-btn" class="btn-primary">查询</button>
+
+<div id="result-area" class="hidden">
+  <div class="card">
+    <div class="card-main"><span class="card-value" id="r-daily-avg"></span><span class="card-unit" id="r-unit"></span></div>
+    <div class="card-sub">日均用量</div>
+    <div class="card-footnote" id="r-detail"></div>
+  </div>
+</div>
+<div id="usage-msg" class="msg hidden"></div>
+
+<script>
+const state = { roomId: null, typeId: null, unit: '' };
+
+function selectPill(group, btn) {
+  group.querySelectorAll('.pill').forEach(b => b.classList.remove('selected'));
+  btn.classList.add('selected');
+}
+document.getElementById('room-group').addEventListener('click', e => {
+  const btn = e.target.closest('.pill'); if (!btn) return;
+  selectPill(e.currentTarget, btn); state.roomId = btn.dataset.value;
+});
+document.getElementById('type-group').addEventListener('click', e => {
+  const btn = e.target.closest('.pill'); if (!btn) return;
+  selectPill(e.currentTarget, btn); state.typeId = btn.dataset.value; state.unit = btn.dataset.unit;
+});
+
+document.getElementById('query-btn').addEventListener('click', () => {
+  const msg = document.getElementById('usage-msg');
+  const resultArea = document.getElementById('result-area');
+  msg.classList.add('hidden'); resultArea.classList.add('hidden');
+
+  const start = document.getElementById('start-date').value;
+  const end = document.getElementById('end-date').value;
+  if (!state.roomId || !state.typeId || !start || !end) {
+    msg.textContent = '请选择房间、类型和起止日期';
+    msg.className = 'msg msg-error'; msg.classList.remove('hidden');
+    return;
+  }
+
+  fetch(`/api/usage/query?room_id=${state.roomId}&type_id=${state.typeId}&start=${start}&end=${end}`)
+    .then(r => r.json())
+    .then(data => {
+      if (!data.ok) {
+        msg.textContent = data.error || '查询失败';
+        msg.className = 'msg msg-error'; msg.classList.remove('hidden');
+        return;
+      }
+      document.getElementById('r-daily-avg').textContent = data.daily_avg;
+      document.getElementById('r-unit').textContent = state.unit + '/天';
+      let detail = `区间 ${data.first_date} ~ ${data.last_date}，共 ${data.record_count} 条记录，`
+        + `总用量 ${data.total_usage}${state.unit}，共 ${data.total_days} 天`;
+      if (data.skipped_segments > 0) {
+        detail += ` · 有 ${data.skipped_segments} 段数据异常（可能漏录充值）已自动跳过`;
+      }
+      document.getElementById('r-detail').textContent = detail;
+      resultArea.classList.remove('hidden');
+    });
+});
+</script>
+{% endblock %}

@@ -1,0 +1,127 @@
+{% extends "base.html" %}
+{% block title %}充值计算 - 水电燃气{% endblock %}
+{% block header_title %}充值计算{% endblock %}
+
+{% block content %}
+<div class="field">
+  <label>类型</label>
+  <div class="pill-group" id="type-group">
+    {% for t in types %}
+      <button type="button" class="pill type-{{ t.code }}" data-value="{{ t.id }}" data-name="{{ t.name }}" data-unit="{{ t.unit }}">{{ t.name }}</button>
+    {% endfor %}
+  </div>
+</div>
+
+<div id="rooms-area"></div>
+
+<div class="field">
+  <label id="total-label">本次充值总量</label>
+  <input type="number" step="0.01" inputmode="decimal" id="total-amount" placeholder="必填">
+</div>
+
+<button type="button" id="calc-btn" class="btn-primary">计算</button>
+<div id="calc-msg" class="msg hidden"></div>
+
+<div id="output-area" class="hidden">
+  <div class="output-title">计算结果</div>
+  <div class="output-block" id="display-text"></div>
+
+  <div class="output-title">可复制文本</div>
+  <div class="output-block" id="copy-text"></div>
+  <button type="button" id="copy-btn" class="btn-secondary">复制</button>
+</div>
+
+<script>
+const state = { typeId: null, typeName: '', unit: '' };
+
+document.getElementById('type-group').addEventListener('click', e => {
+  const btn = e.target.closest('.pill'); if (!btn) return;
+  e.currentTarget.querySelectorAll('.pill').forEach(b => b.classList.remove('selected'));
+  btn.classList.add('selected');
+  state.typeId = btn.dataset.value;
+  state.typeName = btn.dataset.name;
+  state.unit = btn.dataset.unit;
+  document.getElementById('total-label').textContent = `本次充值总量 (${state.unit})`;
+  document.getElementById('output-area').classList.add('hidden');
+  loadRooms();
+});
+
+function loadRooms() {
+  const area = document.getElementById('rooms-area');
+  area.innerHTML = '<div class="card-empty">加载中...</div>';
+  fetch(`/api/recharge/defaults?type_id=${state.typeId}`)
+    .then(r => r.json())
+    .then(data => {
+      if (!data.ok || data.rooms.length === 0) {
+        area.innerHTML = '<div class="card-empty">该类型下没有启用的房间</div>';
+        return;
+      }
+      area.innerHTML = data.rooms.map(r => `
+        <div class="field room-block" data-room-id="${r.room_id}" data-room-name="${r.room_name}">
+          <label>${r.room_name}</label>
+          <div class="room-input-row">
+            <span class="room-label">当前余量</span>
+            <input type="number" step="0.01" class="input-remain" value="${r.current_remain}">
+          </div>
+          <div class="room-input-row">
+            <span class="room-label">日均用量</span>
+            <input type="number" step="0.01" class="input-rate" value="${r.daily_rate}">
+          </div>
+          <div class="sub-label">自动读取自数据库最新读数与近30天日均用量，可手动修改覆盖</div>
+        </div>
+      `).join('');
+    });
+}
+
+document.getElementById('calc-btn').addEventListener('click', () => {
+  const msg = document.getElementById('calc-msg');
+  const outputArea = document.getElementById('output-area');
+  msg.classList.add('hidden'); outputArea.classList.add('hidden');
+
+  if (!state.typeId) {
+    msg.textContent = '请先选择类型'; msg.className = 'msg msg-error'; msg.classList.remove('hidden');
+    return;
+  }
+  const total = document.getElementById('total-amount').value;
+  if (total === '') {
+    msg.textContent = '请填写本次充值总量'; msg.className = 'msg msg-error'; msg.classList.remove('hidden');
+    return;
+  }
+
+  const blocks = document.querySelectorAll('.room-block');
+  const rooms = Array.from(blocks).map(b => ({
+    room_id: b.dataset.roomId,
+    room_name: b.dataset.roomName,
+    current_remain: b.querySelector('.input-remain').value,
+    daily_rate: b.querySelector('.input-rate').value,
+  }));
+
+  fetch('/api/recharge/calculate', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ rooms, total_amount: total, type_name: state.typeName, unit: state.unit }),
+  })
+    .then(r => r.json())
+    .then(data => {
+      if (!data.ok) {
+        msg.textContent = data.error || '计算失败';
+        msg.className = 'msg msg-error'; msg.classList.remove('hidden');
+        return;
+      }
+      document.getElementById('display-text').textContent = data.display_text;
+      document.getElementById('copy-text').textContent = data.copy_text;
+      outputArea.classList.remove('hidden');
+    });
+});
+
+document.getElementById('copy-btn').addEventListener('click', () => {
+  const text = document.getElementById('copy-text').textContent;
+  navigator.clipboard.writeText(text).then(() => {
+    const btn = document.getElementById('copy-btn');
+    const old = btn.textContent;
+    btn.textContent = '已复制';
+    setTimeout(() => { btn.textContent = old; }, 1500);
+  });
+});
+</script>
+{% endblock %}

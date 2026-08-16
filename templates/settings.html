@@ -1,0 +1,198 @@
+{% extends "base.html" %}
+{% block title %}设置 - 水电燃气{% endblock %}
+{% block header_title %}配置设置{% endblock %}
+
+{% block content %}
+
+<div class="settings-section">
+  <div class="settings-section-title">房间管理</div>
+  <div id="rooms-list">
+    {% for r in rooms %}
+    <div class="settings-row" data-room-id="{{ r.id }}">
+      <div class="settings-grid">
+        <div>
+          <span class="settings-field-label">房间代码</span>
+          <input type="text" class="f-code" value="{{ r.code }}">
+        </div>
+        <div>
+          <span class="settings-field-label">显示名称</span>
+          <input type="text" class="f-name" value="{{ r.name or '' }}">
+        </div>
+        <div>
+          <span class="settings-field-label">排序值（越小越靠前）</span>
+          <input type="number" class="f-sort" value="{{ r.sort_order }}">
+        </div>
+      </div>
+      <label class="check-row"><input type="checkbox" class="f-active" {{ 'checked' if r.active }}> 启用</label>
+      <button type="button" class="row-save-btn btn-save-room">保存</button>
+    </div>
+    {% endfor %}
+  </div>
+
+  <div class="add-room-form">
+    <div class="settings-field-label" style="margin-bottom:8px;">新增房间</div>
+    <div class="settings-grid">
+      <div>
+        <span class="settings-field-label">房间代码</span>
+        <input type="text" id="new-room-code" placeholder="如 A308">
+      </div>
+      <div>
+        <span class="settings-field-label">显示名称</span>
+        <input type="text" id="new-room-name" placeholder="如 308房">
+      </div>
+    </div>
+    <button type="button" class="row-save-btn" id="btn-add-room">添加</button>
+  </div>
+  <div class="settings-section-hint">新增房间会自动为它建好水/电/燃气的配置项（阈值/单价默认为空，在下面"阈值与单价配置"里补）</div>
+</div>
+
+<div class="settings-section">
+  <div class="settings-section-title">类型显示名称</div>
+  <div class="settings-section-hint">水/电/燃气这三个类型是系统内置的，代码不可改，只能改显示名称和单位文字</div>
+  {% for t in types %}
+  <div class="settings-row type-{{ t.code }}" data-type-id="{{ t.id }}">
+    <div class="settings-grid">
+      <div>
+        <span class="settings-field-label">显示名称</span>
+        <input type="text" class="f-name" value="{{ t.name }}">
+      </div>
+      <div>
+        <span class="settings-field-label">单位</span>
+        <input type="text" class="f-unit" value="{{ t.unit }}">
+      </div>
+    </div>
+    <button type="button" class="row-save-btn btn-save-type">保存</button>
+  </div>
+  {% endfor %}
+</div>
+
+<div class="settings-section">
+  <div class="settings-section-title">阈值与单价配置</div>
+  <div class="settings-section-hint">余量预测低于阈值时，看板会标红、打印提醒脚本会打印小票；单价目前仅用于以后展示金额（充值计算模块暂未使用单价字段）</div>
+  {% for c in configs %}
+  <div class="settings-row type-{{ c.type_code }}" data-config-id="{{ c.id }}">
+    <div class="settings-row-head">
+      <span class="name">{{ c.room_name or c.room_code }} · {{ c.type_name }}</span>
+    </div>
+    <div class="settings-grid">
+      <div>
+        <span class="settings-field-label">提醒阈值 ({{ c.type_unit }})</span>
+        <input type="number" step="0.01" class="f-threshold" value="{{ c.alert_threshold if c.alert_threshold is not none else '' }}">
+      </div>
+      <div>
+        <span class="settings-field-label">单价（可选）</span>
+        <input type="number" step="0.01" class="f-price" value="{{ c.unit_price if c.unit_price is not none else '' }}">
+      </div>
+    </div>
+    <label class="check-row"><input type="checkbox" class="f-active" {{ 'checked' if c.active }}> 启用（关闭后不出现在看板/录入/充值计算里）</label>
+    <button type="button" class="row-save-btn btn-save-config">保存</button>
+  </div>
+  {% endfor %}
+</div>
+
+<div class="settings-section">
+  <div class="settings-section-title">系统配置</div>
+  <div class="settings-row">
+    <div class="settings-grid">
+      <div>
+        <span class="settings-field-label">打印机 IP</span>
+        <input type="text" id="cfg-printer-ip" value="{{ sysconf.get('printer_ip', '') }}">
+      </div>
+      <div>
+        <span class="settings-field-label">打印机端口</span>
+        <input type="text" id="cfg-printer-port" value="{{ sysconf.get('printer_port', '') }}">
+      </div>
+      <div class="full">
+        <span class="settings-field-label">每日提醒检查时间（配合 crontab/systemd timer 使用，改这里之后记得同步改一下定时任务的触发时间）</span>
+        <input type="text" id="cfg-alert-time" value="{{ sysconf.get('alert_check_time', '') }}" placeholder="如 08:00">
+      </div>
+    </div>
+    <button type="button" class="row-save-btn" id="btn-save-sysconfig">保存系统配置</button>
+  </div>
+</div>
+
+<div id="settings-msg" class="msg hidden"></div>
+
+<script>
+function flashSaved(btn) {
+  const old = btn.textContent;
+  btn.textContent = '已保存';
+  btn.classList.add('saved');
+  setTimeout(() => { btn.textContent = old; btn.classList.remove('saved'); }, 1500);
+}
+function showError(text) {
+  const msg = document.getElementById('settings-msg');
+  msg.textContent = text;
+  msg.className = 'msg msg-error';
+  msg.classList.remove('hidden');
+  setTimeout(() => msg.classList.add('hidden'), 3000);
+}
+function postJson(url, body) {
+  return fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  }).then(r => r.json());
+}
+
+// 房间保存
+document.getElementById('rooms-list').addEventListener('click', e => {
+  const btn = e.target.closest('.btn-save-room'); if (!btn) return;
+  const row = btn.closest('.settings-row');
+  postJson('/api/settings/room/save', {
+    id: row.dataset.roomId,
+    code: row.querySelector('.f-code').value,
+    name: row.querySelector('.f-name').value,
+    sort_order: row.querySelector('.f-sort').value,
+    active: row.querySelector('.f-active').checked,
+  }).then(data => data.ok ? flashSaved(btn) : showError(data.error || '保存失败'));
+});
+
+document.getElementById('btn-add-room').addEventListener('click', () => {
+  const code = document.getElementById('new-room-code').value.trim();
+  const name = document.getElementById('new-room-name').value.trim();
+  if (!code) { showError('请填写房间代码'); return; }
+  postJson('/api/settings/room/save', { code, name, sort_order: 0, active: true })
+    .then(data => {
+      if (data.ok) { location.reload(); } else { showError(data.error || '添加失败'); }
+    });
+});
+
+// 类型保存
+document.querySelectorAll('.btn-save-type').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const row = btn.closest('.settings-row');
+    postJson('/api/settings/type/save', {
+      id: row.dataset.typeId,
+      name: row.querySelector('.f-name').value,
+      unit: row.querySelector('.f-unit').value,
+    }).then(data => data.ok ? flashSaved(btn) : showError(data.error || '保存失败'));
+  });
+});
+
+// 阈值/单价保存
+document.querySelectorAll('.btn-save-config').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const row = btn.closest('.settings-row');
+    postJson('/api/settings/room_type_config/save', {
+      id: row.dataset.configId,
+      alert_threshold: row.querySelector('.f-threshold').value,
+      unit_price: row.querySelector('.f-price').value,
+      active: row.querySelector('.f-active').checked,
+    }).then(data => data.ok ? flashSaved(btn) : showError(data.error || '保存失败'));
+  });
+});
+
+// 系统配置保存
+document.getElementById('btn-save-sysconfig').addEventListener('click', () => {
+  const btn = document.getElementById('btn-save-sysconfig');
+  postJson('/api/settings/system_config/save', {
+    updates: {
+      printer_ip: document.getElementById('cfg-printer-ip').value,
+      printer_port: document.getElementById('cfg-printer-port').value,
+      alert_check_time: document.getElementById('cfg-alert-time').value,
+    },
+  }).then(data => data.ok ? flashSaved(btn) : showError(data.error || '保存失败'));
+});
+</script>
+{% endblock %}

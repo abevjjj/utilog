@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}看板 - 水电燃气{% endblock %}
+{% block header_title %}看板{% endblock %}
+
+{% block content %}
+<div class="date-note">数据基准日：{{ today.strftime('%Y-%m-%d') }}</div>
+
+{% set rooms_seen = [] %}
+{% for item in items %}
+  {% if item.room_code not in rooms_seen %}
+    {% set _ = rooms_seen.append(item.room_code) %}
+    {% if not loop.first %}</div>{% endif %}
+    <div class="room-group">
+      <div class="room-group-title">{{ item.room_name or item.room_code }}</div>
+  {% endif %}
+
+  <div class="card type-{{ item.type_code }} {{ 'card-low' if item.has_data and item.is_low else '' }}">
+    <div class="card-top">
+      <span class="type-badge type-{{ item.type_code }}">{{ item.type_name }}</span>
+      {% if item.has_data and item.is_low %}<span class="badge-low">余量偏低</span>{% endif %}
+    </div>
+
+    {% if not item.has_data %}
+      <div class="card-empty">暂无录入数据</div>
+    {% else %}
+      <div class="card-main">
+        <span class="card-value">{{ item.est_current }}</span>
+        <span class="card-unit">{{ item.type_unit }}</span>
+      </div>
+      <div class="card-sub">预计剩余</div>
+      <div class="card-row">
+        {% if item.days_left is not none %}
+          <span>可用 <b>{{ item.days_left }}</b> 天</span>
+          <span>预计 {{ item.exhaust_date.strftime('%m-%d') }} 用尽</span>
+        {% else %}
+          <span class="muted">数据不足，暂无法预测</span>
+        {% endif %}
+      </div>
+      <div class="card-footnote">
+        上次录入 {{ item.last_date.strftime('%m-%d') }}：{{ item.last_remain }}{{ item.type_unit }}
+        {% if item.last_recharge %}（充值 {{ item.last_recharge }}）{% endif %}
+        {% if item.daily_rate %}· 日均 {{ item.daily_rate }}{{ item.type_unit }}{% endif %}
+      </div>
+    {% endif %}
+  </div>
+
+  {% if loop.last %}</div>{% endif %}
+{% else %}
+  <div class="card-empty">还没有配置房间/类型</div>
+{% endfor %}
+{% endblock %}

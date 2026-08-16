@@ -1,0 +1,150 @@
+{% extends "base.html" %}
+{% block title %}录入 - 水电燃气{% endblock %}
+{% block header_title %}录入读数{% endblock %}
+
+{% block content %}
+<form id="entry-form" autocomplete="off">
+
+  <div class="field">
+    <label>房间</label>
+    <div class="pill-group" id="room-group">
+      {% for r in rooms %}
+        <button type="button" class="pill" data-value="{{ r.id }}">{{ r.name or r.code }}</button>
+      {% endfor %}
+    </div>
+  </div>
+
+  <div class="field">
+    <label>类型</label>
+    <div class="pill-group" id="type-group">
+      {% for t in types %}
+        <button type="button" class="pill type-{{ t.code }}" data-value="{{ t.id }}" data-unit="{{ t.unit }}">{{ t.name }}</button>
+      {% endfor %}
+    </div>
+  </div>
+
+  <div class="field">
+    <label for="record_date">日期</label>
+    <input type="date" id="record_date" value="{{ today }}">
+  </div>
+
+  <div id="overwrite-banner" class="banner-warn hidden">
+    ⚠ 当日已有记录，保存将<b>覆盖修改</b>原有数据
+  </div>
+
+  <div class="field">
+    <label for="remain">当前读数 / 余量 <span id="unit-label" class="unit-label"></span></label>
+    <input type="number" step="0.01" inputmode="decimal" id="remain" placeholder="必填">
+  </div>
+
+  <div class="field">
+    <label for="recharge">本次充值量（没充值留空或填0）</label>
+    <input type="number" step="0.01" inputmode="decimal" id="recharge" placeholder="0">
+  </div>
+
+  <div class="field">
+    <label for="remark">备注</label>
+    <textarea id="remark" rows="2" placeholder="可选"></textarea>
+  </div>
+
+  <div id="save-msg" class="msg hidden"></div>
+
+  <button type="submit" id="save-btn" class="btn-primary">保存</button>
+</form>
+
+<script>
+const state = { roomId: null, typeId: null };
+
+function selectPill(group, btn) {
+  group.querySelectorAll('.pill').forEach(b => b.classList.remove('selected'));
+  btn.classList.add('selected');
+}
+
+document.getElementById('room-group').addEventListener('click', e => {
+  const btn = e.target.closest('.pill');
+  if (!btn) return;
+  selectPill(e.currentTarget, btn);
+  state.roomId = btn.dataset.value;
+  checkExisting();
+});
+
+document.getElementById('type-group').addEventListener('click', e => {
+  const btn = e.target.closest('.pill');
+  if (!btn) return;
+  selectPill(e.currentTarget, btn);
+  state.typeId = btn.dataset.value;
+  document.getElementById('unit-label').textContent = btn.dataset.unit ? `(${btn.dataset.unit})` : '';
+  checkExisting();
+});
+
+document.getElementById('record_date').addEventListener('change', checkExisting);
+
+let existingRecord = false;
+
+function checkExisting() {
+  const banner = document.getElementById('overwrite-banner');
+  existingRecord = false;
+  banner.classList.add('hidden');
+  document.getElementById('save-btn').textContent = '保存';
+
+  const d = document.getElementById('record_date').value;
+  if (!state.roomId || !state.typeId || !d) return;
+
+  fetch(`/api/reading/check?room_id=${state.roomId}&type_id=${state.typeId}&date=${d}`)
+    .then(r => r.json())
+    .then(data => {
+      if (data.exists) {
+        existingRecord = true;
+        banner.classList.remove('hidden');
+        document.getElementById('save-btn').textContent = '确认覆盖保存';
+        document.getElementById('remain').value = data.remain;
+        document.getElementById('recharge').value = data.recharge || '';
+        document.getElementById('remark').value = data.remark || '';
+      }
+    });
+}
+
+document.getElementById('entry-form').addEventListener('submit', e => {
+  e.preventDefault();
+  const msg = document.getElementById('save-msg');
+  msg.classList.add('hidden');
+
+  if (!state.roomId || !state.typeId) {
+    msg.textContent = '请先选择房间和类型';
+    msg.className = 'msg msg-error';
+    return;
+  }
+  const remain = document.getElementById('remain').value;
+  if (remain === '') {
+    msg.textContent = '请填写当前读数';
+    msg.className = 'msg msg-error';
+    return;
+  }
+
+  fetch('/api/reading/save', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      room_id: state.roomId,
+      type_id: state.typeId,
+      date: document.getElementById('record_date').value,
+      remain: remain,
+      recharge: document.getElementById('recharge').value,
+      remark: document.getElementById('remark').value,
+    }),
+  })
+    .then(r => r.json())
+    .then(data => {
+      if (data.ok) {
+        msg.textContent = existingRecord ? '已覆盖保存' : '保存成功';
+        msg.className = 'msg msg-ok';
+        msg.classList.remove('hidden');
+      } else {
+        msg.textContent = data.error || '保存失败';
+        msg.className = 'msg msg-error';
+        msg.classList.remove('hidden');
+      }
+    });
+});
+</script>
+{% endblock %}

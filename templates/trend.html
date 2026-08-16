@@ -1,0 +1,137 @@
+{% extends "base.html" %}
+{% block title %}趋势 - 水电燃气{% endblock %}
+{% block header_title %}用量趋势{% endblock %}
+
+{% block content %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+
+<div class="field">
+  <label>房间</label>
+  <div class="pill-group" id="room-group">
+    {% for r in rooms %}
+      <button type="button" class="pill" data-value="{{ r.id }}">{{ r.name or r.code }}</button>
+    {% endfor %}
+  </div>
+</div>
+
+<div class="field">
+  <label>类型</label>
+  <div class="pill-group" id="type-group">
+    {% for t in types %}
+      <button type="button" class="pill type-{{ t.code }}" data-value="{{ t.id }}" data-unit="{{ t.unit }}">{{ t.name }}</button>
+    {% endfor %}
+  </div>
+</div>
+
+<div class="field">
+  <label>日期区间</label>
+  <div class="date-range">
+    <input type="date" id="start-date">
+    <span>至</span>
+    <input type="date" id="end-date">
+  </div>
+  <div class="quick-range" id="quick-range">
+    <button type="button" data-days="30">近1个月</button>
+    <button type="button" data-days="90">近3个月</button>
+    <button type="button" data-days="182">近半年</button>
+    <button type="button" data-days="365">近1年</button>
+  </div>
+</div>
+
+<div class="chart-wrap">
+  <canvas id="trend-chart" height="220"></canvas>
+</div>
+<div id="trend-msg" class="msg hidden"></div>
+
+<script>
+const state = { roomId: null, typeId: null, unit: '' };
+let chart = null;
+
+function selectPill(group, btn) {
+  group.querySelectorAll('.pill, button').forEach(b => b.classList.remove('selected'));
+  btn.classList.add('selected');
+}
+document.getElementById('room-group').addEventListener('click', e => {
+  const btn = e.target.closest('.pill'); if (!btn) return;
+  selectPill(e.currentTarget, btn); state.roomId = btn.dataset.value; maybeLoad();
+});
+document.getElementById('type-group').addEventListener('click', e => {
+  const btn = e.target.closest('.pill'); if (!btn) return;
+  selectPill(e.currentTarget, btn); state.typeId = btn.dataset.value; state.unit = btn.dataset.unit; maybeLoad();
+});
+document.getElementById('quick-range').addEventListener('click', e => {
+  const btn = e.target.closest('button'); if (!btn) return;
+  selectPill(e.currentTarget, btn);
+  const days = parseInt(btn.dataset.days, 10);
+  const end = new Date();
+  const start = new Date();
+  start.setDate(start.getDate() - days);
+  document.getElementById('end-date').value = end.toISOString().slice(0, 10);
+  document.getElementById('start-date').value = start.toISOString().slice(0, 10);
+  maybeLoad();
+});
+document.getElementById('start-date').addEventListener('change', maybeLoad);
+document.getElementById('end-date').addEventListener('change', maybeLoad);
+
+function maybeLoad() {
+  const start = document.getElementById('start-date').value;
+  const end = document.getElementById('end-date').value;
+  if (!state.roomId || !state.typeId || !start || !end) return;
+
+  fetch(`/api/trend/data?room_id=${state.roomId}&type_id=${state.typeId}&start=${start}&end=${end}`)
+    .then(r => r.json())
+    .then(data => {
+      const msg = document.getElementById('trend-msg');
+      if (!data.ok || data.points.length === 0) {
+        msg.textContent = '该区间内没有数据';
+        msg.className = 'msg msg-error'; msg.classList.remove('hidden');
+        if (chart) { chart.destroy(); chart = null; }
+        return;
+      }
+      msg.classList.add('hidden');
+      renderChart(data.points);
+    });
+}
+
+function renderChart(points) {
+  const labels = points.map(p => p.date);
+  const values = points.map(p => p.effective);
+  const pointColors = points.map(p => p.recharge > 0 ? '#c98a1b' : '#3a6ea5');
+  const pointRadii = points.map(p => p.recharge > 0 ? 6 : 3);
+
+  if (chart) chart.destroy();
+  const ctx = document.getElementById('trend-chart').getContext('2d');
+  chart = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [{
+        label: `余量 (${state.unit})`,
+        data: values,
+        borderColor: '#3a6ea5',
+        backgroundColor: 'rgba(58,110,165,0.08)',
+        pointBackgroundColor: pointColors,
+        pointRadius: pointRadii,
+        tension: 0.15,
+        fill: true,
+      }],
+    },
+    options: {
+      responsive: true,
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          callbacks: {
+            afterLabel: (item) => {
+              const p = points[item.dataIndex];
+              return p.recharge > 0 ? `本次充值 +${p.recharge}` : '';
+            },
+          },
+        },
+      },
+      scales: { x: { ticks: { maxTicksLimit: 8 } } },
+    },
+  });
+}
+</script>
+{% endblock %}
