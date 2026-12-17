@@ -67,6 +67,53 @@ def api_save_reading():
     return jsonify(ok=True)
 
 
+@app.route("/records")
+def records_page():
+    rooms = svc.get_rooms()
+    types = svc.get_types()
+    return render_template("records.html", rooms=rooms, types=types)
+
+
+@app.route("/api/records/query")
+def api_records_query():
+    start = request.args.get("start")
+    end = request.args.get("end")
+    room_id = request.args.get("room_id", type=int)
+    type_id = request.args.get("type_id", type=int)
+    mode = request.args.get("mode", "all")  # all=含抄表和充值, reading=仅抄表
+    offset = request.args.get("offset", default=0, type=int)
+    limit = 50
+    if not (start and end):
+        return jsonify(ok=False, error="请选择起止日期"), 400
+    try:
+        start_d = datetime.strptime(start, "%Y-%m-%d").date()
+        end_d = datetime.strptime(end, "%Y-%m-%d").date()
+    except ValueError:
+        return jsonify(ok=False, error="日期格式错误"), 400
+    if start_d > end_d:
+        return jsonify(ok=False, error="起始日期不能晚于结束日期"), 400
+
+    rows, total = svc.search_readings(
+        start_d, end_d, room_id=room_id, type_id=type_id,
+        reading_only=(mode == "reading"), limit=limit, offset=max(offset, 0),
+    )
+    items = [
+        dict(
+            id=r["id"],
+            date=r["record_date"].isoformat(),
+            room=r["room_name"] or r["room_code"],
+            type_code=r["type_code"],
+            type_name=r["type_name"],
+            unit=r["type_unit"],
+            remain=r["remain"],
+            recharge=r["recharge"] or 0,
+            remark=r["remark"] or "",
+        )
+        for r in rows
+    ]
+    return jsonify(ok=True, items=items, total=total, has_more=offset + len(items) < total)
+
+
 @app.route("/usage")
 def usage_page():
     rooms = svc.get_rooms()
@@ -261,4 +308,4 @@ def api_save_system_config():
 
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=5000, debug=True)
+    app.run(host="0.0.0.0", port=5057, debug=True)

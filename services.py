@@ -127,6 +127,45 @@ def update_system_config_bulk(updates):
         )
 
 
+def search_readings(start_date, end_date, room_id=None, type_id=None,
+                    reading_only=False, limit=50, offset=0):
+    """
+    录入数据查询。room_id/type_id 为空表示不筛选；
+    reading_only=True 只看纯抄表（充值量为0），否则抄表和充值记录都包含。
+    返回 (rows, total)。
+    """
+    where = ["rd.record_date >= %s", "rd.record_date <= %s"]
+    params = [start_date, end_date]
+    if room_id:
+        where.append("rd.room_id = %s")
+        params.append(room_id)
+    if type_id:
+        where.append("rd.meter_type_id = %s")
+        params.append(type_id)
+    if reading_only:
+        where.append("(rd.recharge IS NULL OR rd.recharge = 0)")
+    where_sql = " AND ".join(where)
+
+    total = query(
+        f"SELECT COUNT(*) AS n FROM ut_readings rd WHERE {where_sql}", params, fetch_one=True
+    )["n"]
+    rows = query(
+        f"""
+        SELECT rd.id, rd.record_date, rd.remain, rd.recharge, rd.remark,
+               r.code AS room_code, r.name AS room_name,
+               mt.code AS type_code, mt.name AS type_name, mt.unit AS type_unit
+        FROM ut_readings rd
+        JOIN ut_rooms r ON r.id = rd.room_id
+        JOIN ut_meter_types mt ON mt.id = rd.meter_type_id
+        WHERE {where_sql}
+        ORDER BY rd.record_date DESC, r.sort_order, r.code, mt.sort_order
+        LIMIT %s OFFSET %s
+        """,
+        params + [limit, offset],
+    )
+    return rows, total
+
+
 def get_readings_in_range(room_id, type_id, start_date=None, end_date=None):
     sql = "SELECT record_date, remain, recharge FROM ut_readings WHERE room_id=%s AND meter_type_id=%s"
     params = [room_id, type_id]

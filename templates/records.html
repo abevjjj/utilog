@@ -1,0 +1,159 @@
+{% extends "base.html" %}
+{% block title %}记录查询 - 水电燃气{% endblock %}
+{% block header_title %}录入记录查询{% endblock %}
+
+{% block content %}
+<div class="field">
+  <label>日期区间</label>
+  <div class="date-range">
+    <input type="date" id="start-date">
+    <span>至</span>
+    <input type="date" id="end-date">
+  </div>
+  <div class="quick-range" id="quick-range">
+    <button type="button" data-days="7">近7天</button>
+    <button type="button" data-days="30">近1个月</button>
+    <button type="button" data-days="90">近3个月</button>
+    <button type="button" data-days="182">近半年</button>
+    <button type="button" data-days="365">近1年</button>
+  </div>
+</div>
+
+<div class="field">
+  <label>房间</label>
+  <div class="pill-group" id="room-group">
+    <button type="button" class="pill selected" data-value="">全部</button>
+    {% for r in rooms %}
+      <button type="button" class="pill" data-value="{{ r.id }}">{{ r.name or r.code }}</button>
+    {% endfor %}
+  </div>
+</div>
+
+<div class="field">
+  <label>能源种类</label>
+  <div class="pill-group" id="type-group">
+    <button type="button" class="pill selected" data-value="">全部</button>
+    {% for t in types %}
+      <button type="button" class="pill type-{{ t.code }}" data-value="{{ t.id }}">{{ t.name }}</button>
+    {% endfor %}
+  </div>
+</div>
+
+<div class="field">
+  <label>记录范围</label>
+  <div class="pill-group" id="mode-group">
+    <button type="button" class="pill selected" data-value="reading">仅抄表</button>
+    <button type="button" class="pill" data-value="all">含抄表和充值</button>
+  </div>
+</div>
+
+<button type="button" id="search-btn" class="btn-primary">查询</button>
+
+<div id="records-summary" class="date-note hidden" style="margin-top:14px;"></div>
+<div id="records-list"></div>
+<button type="button" id="more-btn" class="btn-secondary hidden">加载更多</button>
+<div id="records-msg" class="msg hidden"></div>
+
+<script>
+const state = { roomId: '', typeId: '', mode: 'reading', offset: 0, total: 0 };
+
+function fmt(d) {
+  const p = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+function setRange(days) {
+  const end = new Date();
+  const start = new Date();
+  start.setDate(start.getDate() - days);
+  document.getElementById('start-date').value = fmt(start);
+  document.getElementById('end-date').value = fmt(end);
+}
+setRange(30);
+
+function bindSingle(groupId, key) {
+  document.getElementById(groupId).addEventListener('click', e => {
+    const btn = e.target.closest('.pill'); if (!btn) return;
+    e.currentTarget.querySelectorAll('.pill').forEach(b => b.classList.remove('selected'));
+    btn.classList.add('selected');
+    state[key] = btn.dataset.value;
+  });
+}
+bindSingle('room-group', 'roomId');
+bindSingle('type-group', 'typeId');
+bindSingle('mode-group', 'mode');
+
+document.getElementById('quick-range').addEventListener('click', e => {
+  const btn = e.target.closest('button'); if (!btn) return;
+  e.currentTarget.querySelectorAll('button').forEach(b => b.classList.remove('selected'));
+  btn.classList.add('selected');
+  setRange(parseInt(btn.dataset.days, 10));
+});
+
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+function rowHtml(it) {
+  const recharge = it.recharge > 0
+    ? `<span class="rec-recharge">充值 +${it.recharge}${esc(it.unit)}</span>` : '';
+  const remark = it.remark ? `<div class="rec-remark">${esc(it.remark)}</div>` : '';
+  return `
+    <div class="rec-row type-${esc(it.type_code)}">
+      <div class="rec-top">
+        <span class="rec-date">${it.date}</span>
+        <span class="rec-room">${esc(it.room)}</span>
+        <span class="type-badge type-${esc(it.type_code)}">${esc(it.type_name)}</span>
+      </div>
+      <div class="rec-main">
+        <span class="rec-remain">${it.remain}</span><span class="card-unit">${esc(it.unit)}</span>
+        ${recharge}
+      </div>
+      ${remark}
+    </div>`;
+}
+
+function load(reset) {
+  const msg = document.getElementById('records-msg');
+  msg.classList.add('hidden');
+  if (reset) state.offset = 0;
+
+  const start = document.getElementById('start-date').value;
+  const end = document.getElementById('end-date').value;
+  if (!start || !end) {
+    msg.textContent = '请选择起止日期';
+    msg.className = 'msg msg-error';
+    return;
+  }
+  const qs = new URLSearchParams({ start, end, mode: state.mode, offset: state.offset });
+  if (state.roomId) qs.set('room_id', state.roomId);
+  if (state.typeId) qs.set('type_id', state.typeId);
+
+  fetch('/api/records/query?' + qs.toString())
+    .then(r => r.json())
+    .then(data => {
+      if (!data.ok) {
+        msg.textContent = data.error || '查询失败';
+        msg.className = 'msg msg-error';
+        return;
+      }
+      const list = document.getElementById('records-list');
+      if (reset) list.innerHTML = '';
+      if (reset && data.items.length === 0) {
+        list.innerHTML = '<div class="card-empty">该条件下没有记录</div>';
+      } else {
+        list.insertAdjacentHTML('beforeend', data.items.map(rowHtml).join(''));
+      }
+      state.offset += data.items.length;
+      state.total = data.total;
+      const summary = document.getElementById('records-summary');
+      summary.textContent = `共 ${data.total} 条，已显示 ${state.offset} 条`;
+      summary.classList.remove('hidden');
+      document.getElementById('more-btn').classList.toggle('hidden', !data.has_more);
+    });
+}
+
+document.getElementById('search-btn').addEventListener('click', () => load(true));
+document.getElementById('more-btn').addEventListener('click', () => load(false));
+load(true);
+</script>
+{% endblock %}
